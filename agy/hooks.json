@@ -8,5 +8,15 @@
         "timeout": 10
       }
     ]
+  },
+  "auto-compact": {
+    "enabled": false,
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python3 -B \"$HOME/.gemini/config/auto-compact.py\"",
+        "timeout": 5
+      }
+    ]
   }
 }

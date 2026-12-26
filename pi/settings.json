@@ -1,0 +1,24 @@
+{
+  "packages": [
+    "npm:pi-goal-x",
+    "npm:pi-models-metadata",
+    "npm:pi-ui-finetune",
+    "npm:pi-subagents"
+  ],
+  "lastChangelogVersion": "1.12.0",
+  "defaultProvider": "pimm",
+  "defaultModel": "muse-ember-1.1",
+  "defaultThinkingLevel": "high",
+  "editorPaddingX": 1,
+  "collapseChangelog": true,
+  "doubleEscapeAction": "tree",
+  "fullscreenCopyOnSelect": false,
+  "outputPad": 1,
+  "hideThinkingBlock": true,
+  "quietStartup": true,
+  "fullscreenScrollbar": "hidden",
+  "tuiMode": "fullscreen",
+  "extensionChangelogVersions": {
+    "{\"source\":\"npm:pi-subagents\",\"scope\":\"user\"}": "0.91.0"
+  }
+}

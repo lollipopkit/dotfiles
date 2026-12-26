@@ -103,7 +103,7 @@
   "showTips": false,
   "statusLine": {
     "type": "command",
-    "command": "sh \"$HOME/.gemini/antigravity-cli/statusline-command.sh\"",
+    "command": "cd / 2>/dev/null; exec \"$HOME/.gemini/antigravity-cli/statusline-command.sh\"",
     "enabled": true,
     "padding": 0,
     "stack_with_default": false
@@ -117,7 +117,7 @@
     "/Users/lk/proj",
     "/Users/lk/proj/server_box",
     "/Users/lk/proj/gaudi2",
-    "/Users/lk/proj/backend.rs",
+    "/Users/lk/proj/homebase",
     "/Users/lk/ipa",
     "/Users/lk/proj/unseen",
     "/Users/lk/proj/self-model",

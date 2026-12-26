@@ -23,7 +23,7 @@ set -x TZ Asia/Singapore
 set -x LC_ALL en_US.UTF-8
 set -x EDITOR vim
 #set -x DOCKER_HOST unix:///run/user/1000/docker.sock
-# PIMM_API_KEY: read from 1Password by the functions that use it (claude), not at every shell's
+# PIMM_API_KEY: read from 1Password by the functions that use it (claude, pi), not at every shell's
 # start, which would ask 1Password to authorize each new terminal.
 set -x PIMM_BASE_URL "https://cpa.lolli.tech/v1"
 
@@ -49,6 +49,9 @@ set -gx OP_BIOMETRIC_UNLOCK_ENABLED true
 set -gx SSH_AUTH_SOCK "$HOME/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"
 # rclone.conf is encrypted; its password is in 1Password
 set -gx RCLONE_PASSWORD_COMMAND "op read --no-newline op://Dev/rclone-config/password"
+if test -f ~/.config/op/plugins.sh
+    source ~/.config/op/plugins.sh
+end
 
 set -g fish_greeting
 set -g sponge_successful_exit_codes 0 130 255
@@ -71,6 +74,7 @@ end
 
 function ccpxy -d "Claude Code with Profile-based models"
     # By default, pass all args through to claude
+    set -l profile ""
     set -l claude_args $argv
 
     # If the first arg is not an option, treat it as the profile
@@ -81,62 +85,74 @@ function ccpxy -d "Claude Code with Profile-based models"
         end
     end
 
-    # Anthropic SDK 会自行追加 /v1/messages,base URL 不能带 /v1
-    set -x ANTHROPIC_BASE_URL (string replace -r '/v1/?$' '' -- $PIMM_BASE_URL)
-    if not set -q PIMM_API_KEY
-        set -fx PIMM_API_KEY (op read --no-newline op://Dev/pimm-api-key/credential)
-        or begin
-            echo "No 1Password item Dev/pimm-api-key"
-            return 1
-        end
-    end
-    set -x ANTHROPIC_AUTH_TOKEN $PIMM_API_KEY
+    set -l use_pimm 1
+    set -l model ""
 
-    # Set profile-specific models
     switch "$profile"
+        case "muse"
+            set model 'muse-ember-1.1'
         case "ds"
-            set -x ANTHROPIC_DEFAULT_FABLE_MODEL 'deepseek-v4.1-flash'
-            set -x ANTHROPIC_DEFAULT_OPUS_MODEL 'deepseek-v4.1-flash'
-            set -x ANTHROPIC_DEFAULT_SONNET_MODEL 'deepseek-v4.1-flash'
-            set -x ANTHROPIC_DEFAULT_HAIKU_MODEL 'deepseek-v4.1-flash'
-            set -x CLAUDE_CODE_MAX_CONTEXT_TOKENS 1000000
+            set model 'deepseek-v4.1-flash'
         case "dsf"
-            set -x ANTHROPIC_DEFAULT_FABLE_MODEL 'deepseek-v4.1-flash-fast'
-            set -x ANTHROPIC_DEFAULT_OPUS_MODEL 'deepseek-v4.1-flash-fast'
-            set -x ANTHROPIC_DEFAULT_SONNET_MODEL 'deepseek-v4.1-flash-fast'
-            set -x ANTHROPIC_DEFAULT_HAIKU_MODEL 'deepseek-v4.1-flash-fast'
-            set -x CLAUDE_CODE_MAX_CONTEXT_TOKENS 1000000
+            set model 'deepseek-v4.1-flash-fast'
+        case "glmf"
+            set model 'glm-5.3-flash'
         case "glm"
-            set -x ANTHROPIC_DEFAULT_FABLE_MODEL 'glm-5.3-flash'
-            set -x ANTHROPIC_DEFAULT_OPUS_MODEL 'glm-5.3-flash'
-            set -x ANTHROPIC_DEFAULT_SONNET_MODEL 'glm-5.3-flash'
-            set -x ANTHROPIC_DEFAULT_HAIKU_MODEL 'glm-5.3-flash'
-            set -x CLAUDE_CODE_MAX_CONTEXT_TOKENS 1000000
+            set model 'glm-5.3'
         case "luna"
-            set -x ANTHROPIC_DEFAULT_FABLE_MODEL 'gpt-6-luna'
-            set -x ANTHROPIC_DEFAULT_OPUS_MODEL 'gpt-6-luna'
-            set -x ANTHROPIC_DEFAULT_SONNET_MODEL 'gpt-6-luna'
-            set -x ANTHROPIC_DEFAULT_HAIKU_MODEL 'gpt-6-luna'
-            set -x CLAUDE_CODE_MAX_CONTEXT_TOKENS 1000000
+            set model 'gpt-6-luna'
         case "cyber"
+            set use_pimm 0
             set -l rp_key (op read --no-newline op://Dev/orca-cyber-api/credential)
             or begin
                 echo "No 1Password item Dev/orca-cyber-api"
                 return 1
             end
-            set -x ANTHROPIC_BASE_URL 'https://api.orcarouter.ai/'
-            set -x ANTHROPIC_AUTH_TOKEN $rp_key
-            set -x ANTHROPIC_DEFAULT_FABLE_MODEL 'orca/orcacyber-glm-5.3-flash'
-            set -x ANTHROPIC_DEFAULT_OPUS_MODEL 'orca/orcacyber-glm-5.3-flash'
-            set -x ANTHROPIC_DEFAULT_SONNET_MODEL 'orca/orcacyber-glm-5.3-flash'
-            set -x ANTHROPIC_DEFAULT_HAIKU_MODEL 'orca/orcacyber-glm-5.3-flash'
-            set -x CLAUDE_CODE_MAX_CONTEXT_TOKENS 1000000
+            set -fx ANTHROPIC_BASE_URL 'https://api.orcarouter.ai/'
+            set -fx ANTHROPIC_AUTH_TOKEN $rp_key
+            set model 'orca/orcacyber-glm-5.3-flash'
         case "c"
             # pass
         case "*"
             echo "Unknown profile: $profile"
-            return 0
+            return 1
+    end
+
+    if test $use_pimm -eq 1
+        # Anthropic SDK 会自行追加 /v1/messages,base URL 不能带 /v1
+        set -fx ANTHROPIC_BASE_URL (string replace -r '/v1/?$' '' -- $PIMM_BASE_URL)
+        set -fx PIMM_API_KEY (__pimm_api_key); or return 1
+        set -fx ANTHROPIC_AUTH_TOKEN $PIMM_API_KEY
+    end
+
+    if test -n "$model"
+        set -fx ANTHROPIC_DEFAULT_FABLE_MODEL $model
+        set -fx ANTHROPIC_DEFAULT_OPUS_MODEL $model
+        set -fx ANTHROPIC_DEFAULT_SONNET_MODEL $model
+        set -fx ANTHROPIC_DEFAULT_HAIKU_MODEL $model
+        set -fx CLAUDE_CODE_MAX_CONTEXT_TOKENS 1000000
     end
 
     claude $claude_args
+end
+
+function __pimm_api_key -d "Print PIMM_API_KEY, reading it from 1Password when unset"
+    if set -q PIMM_API_KEY
+        echo -n $PIMM_API_KEY
+        return
+    end
+    op read --no-newline op://Dev/pimm-api-key/credential
+    or begin
+        echo "No 1Password item Dev/pimm-api-key" >&2
+        return 1
+    end
+end
+
+function pi -d "Run pi with PIMM_API_KEY from 1Password"
+    set -fx PIMM_API_KEY (__pimm_api_key); or return 1
+    command pi $argv
+end
+
+function gcloud -d "Run gcloud with credentials from 1Password"
+    command gcloud-op $argv
 end
