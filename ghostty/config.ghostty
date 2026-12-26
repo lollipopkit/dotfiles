@@ -7,7 +7,7 @@ font-style = Regular
 font-style-bold = Bold
 font-style-italic = Italic
 font-style-bold-italic = Bold Italic
-font-size = 12
+font-size = 13
 font-feature = -calt,-liga,-dlig
 
 # cursor-style = block
@@ -20,6 +20,7 @@ window-decoration = auto
 macos-titlebar-style = tabs
 macos-window-buttons = visible
 macos-option-as-alt = false
+macos-auto-secure-input = false
 
 mouse-shift-capture = never
 

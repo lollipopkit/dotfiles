@@ -1,0 +1,156 @@
+#!/usr/bin/env bash
+# Run gcloud with authorized_user credentials fetched on demand from 1Password.
+# Isolates CLOUDSDK_CONFIG per invocation so gcloud's access_tokens.db cache and
+# logs never persist on disk after the command exits.
+set -euo pipefail
+
+readonly orig_umask="$(umask)"
+umask 077
+
+readonly OP_VAULT="${GCLOUD_OP_VAULT:-Dev}"
+readonly OP_ITEM="${GCLOUD_OP_ITEM:-gcloud-adc}"
+
+resolve_path() {
+  if command -v realpath >/dev/null 2>&1; then
+    realpath -- "$1" 2>/dev/null || printf '%s\n' "$1"
+  elif command -v python3 >/dev/null 2>&1; then
+    python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1"
+  else
+    printf '%s\n' "$1"
+  fi
+}
+
+self_path="$(resolve_path "$0")"
+
+find_real_gcloud() {
+  local -a path_dirs=()
+  local dir candidate resolved
+  IFS=':' read -r -a path_dirs <<< "$PATH"
+  for dir in "${path_dirs[@]+"${path_dirs[@]}"}"; do
+    [[ -n "$dir" ]] || continue
+    candidate="$dir/gcloud"
+    [[ -f "$candidate" && -x "$candidate" ]] || continue
+    resolved="$(resolve_path "$candidate")"
+    if [[ "$resolved" != "$self_path" ]]; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+needs_auth() {
+  if [[ -n "${_ARGCOMPLETE:-}" \
+     || -n "${CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE:-}" \
+     || -n "${CLOUDSDK_AUTH_ACCESS_TOKEN:-}" \
+     || -n "${CLOUDSDK_AUTH_ACCESS_TOKEN_FILE:-}" ]]; then
+    return 1
+  fi
+
+  local arg first_pos="" track="" has_run_diagnostics=0 skip_next=0
+  for arg in "$@"; do
+    if [[ "$arg" == "--" ]]; then
+      break
+    fi
+    if [[ "$skip_next" -eq 1 ]]; then
+      skip_next=0
+      continue
+    fi
+    case "$arg" in
+      -h|--help|-v|--version|\
+      --access-token-file|--access-token-file=*|\
+      --credential-file-override|--credential-file-override=*|\
+      --authorization-token-file|--authorization-token-file=*)
+        return 1
+        ;;
+      --run-diagnostics)
+        has_run_diagnostics=1
+        ;;
+      --account|--assert|--authority-selector|--billing-project|--configuration|\
+      --filter|--flags-file|--flatten|--format|--http-timeout|\
+      --impersonate-service-account|--limit|--page-size|--project|--sort-by|\
+      --trace-token|--universe-domain|--verbosity)
+        skip_next=1
+        ;;
+      --*|-*)
+        ;;
+      *)
+        if [[ -z "$first_pos" ]]; then
+          if [[ -z "$track" && ( "$arg" == "alpha" || "$arg" == "beta" ) ]]; then
+            track="$arg"
+          else
+            first_pos="$arg"
+          fi
+        fi
+        ;;
+    esac
+  done
+
+  case "$first_pos" in
+    ""|auth|config|components|help|topic|version|cheat-sheet)
+      return 1
+      ;;
+    info)
+      [[ "$has_run_diagnostics" -eq 1 ]] && return 0 || return 1
+      ;;
+    *)
+      return 0
+      ;;
+  esac
+}
+
+if ! real_gcloud="$(find_real_gcloud)"; then
+  echo "gcloud-op: real gcloud binary not found in PATH" >&2
+  exit 127
+fi
+
+if ! needs_auth "$@"; then
+  umask "$orig_umask"
+  exec "$real_gcloud" "$@"
+fi
+
+if ! command -v op >/dev/null 2>&1; then
+  echo "gcloud-op: op CLI not found in PATH" >&2
+  exit 127
+fi
+
+if [[ "$(uname -s)" == "Darwin" ]]; then
+  export OP_BIOMETRIC_UNLOCK_ENABLED="${OP_BIOMETRIC_UNLOCK_ENABLED:-true}"
+fi
+
+tmp_base="${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}"
+tmp_base="${tmp_base%/}"
+[[ -n "$tmp_base" ]] || tmp_base="/tmp"
+
+tmp_dir="$(mktemp -d "${tmp_base}/gcloud-op.XXXXXX")"
+cleanup() {
+  rm -rf "$tmp_dir"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 131' QUIT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
+# Seed only non-sensitive gcloud configuration into the ephemeral config dir.
+seed_cfg="${CLOUDSDK_CONFIG:-$HOME/.config/gcloud}"
+run_cfg="$tmp_dir/gcloud"
+mkdir -p "$run_cfg"
+for entry in active_config configurations default_configs.db .last_update_check.json .last_survey_prompt.yaml gce; do
+  if [[ -e "$seed_cfg/$entry" ]]; then
+    cp -R "$seed_cfg/$entry" "$run_cfg/$entry"
+  fi
+done
+
+cred_file="$tmp_dir/adc.json"
+op document get --vault "$OP_VAULT" --out-file "$cred_file" --file-mode 0600 -- "$OP_ITEM" >/dev/null
+
+# Keep real_gcloud in foreground so interactive SIGINT is not converted to SIG_IGN.
+umask "$orig_umask"
+set +e
+CLOUDSDK_CONFIG="$run_cfg" \
+CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE="$cred_file" \
+CLOUDSDK_CORE_DISABLE_FILE_LOGGING="${CLOUDSDK_CORE_DISABLE_FILE_LOGGING:-true}" \
+  "$real_gcloud" "$@"
+rc=$?
+exit "$rc"
